@@ -38,7 +38,7 @@ eventos_dict = {}
 
 
 
-df_partidos = pd.DataFrame({
+partidos = pd.DataFrame({
     "index_partido": matches_mundial2026["match_id"],
     "fecha_partido": matches_mundial2026["date"],
     "ronda": tournament_stages["stage_name"],
@@ -49,13 +49,14 @@ df_partidos = pd.DataFrame({
     "seleccion_visitante": matches_mundial2026["away_team_id"],
     "marcador_local": matches_mundial2026["home_score"],
     "marcador_visitante": matches_mundial2026["away_score"],
+    "prorroga": matches_mundial2026["extra_time"],
     "penalty_local": matches_mundial2026["home_penalty_score"],
     "penalty_visitante": matches_mundial2026["away_penalty_score"],
     "arbitro_partido": index_referees["name"]
-})
+}).set_index("index_partido")
 
 
-df_jugadores = pd.DataFrame({
+jugadores = pd.DataFrame({
     "nombre_jugador": player_stats["player_name"],
     "seleccion_nacional": squads_and_player["club_team"],
     "club_jugador": squads_and_player["club_team"],
@@ -72,17 +73,19 @@ df_jugadores = pd.DataFrame({
     "paradas": player_stats["saves"],
     "goles_concedidos": player_stats["goals_conceded"],
     "calificacion_media": player_stats["average_rating"]
-})
+}).set_index("nombre_jugador")
 
 
-df_eventos = pd.DataFrame({
-    "index_partido": match_register["match_id"],
+eventos = pd.DataFrame({
+    "index_evento": match_register["event_id"],
     "minuto_evento": match_register["minute"],
+    "index_partido": match_register["match_id"],
+    "nombre_jugador": match_register["player_id"],
     "tipo_evento": match_register["event_type"],
-    "jugador_involucrado": match_register["player_id"],
-    "seleccion": match_register["team_id"]
-})
+    "seleccion_evento": match_register["team_id"]
+}).set_index("index_evento")
 
-pd.display(df_partidos)
-pd.display(df_jugadores)
-pd.display(df_eventos)
+
+pd.display(partidos)
+pd.display(jugadores)
+pd.display(eventos)
