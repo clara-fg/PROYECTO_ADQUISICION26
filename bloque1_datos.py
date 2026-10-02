@@ -19,73 +19,115 @@ ficheros = [eurocopa_fem_stats, match_lineups, match_register, nationalteams,
 for fichero in ficheros:
     print(fichero.columns)
 
-
-partidos_dict = {"index_partido": eurocopa_fem_stats["id_match"], "fecha_partido": eurocopa_fem_stats["date"], 
-                "ronda": eurocopa_fem_stats["round"], "estadio": eurocopa_fem_stats["stadium_name"], "ciudad_partido": worldcup_venues["city"],
-                "pais_partido": worldcup_venues["country"], "seleccion_local": eurocopa_fem_stats["home_team"], "seleccion_visitante": eurocopa_fem_stats["away_team"],
-                "marcador_local": eurocopa_fem_stats["home_score"], "marcador_visitante": eurocopa_fem_stats["away_score"], "penalty_local": eurocopa_fem_stats["home_penalty"],
-                "penalty_visitante": eurocopa_fem_stats["away_penalty"], "arbitro_partido": index_referees["name"]}
-
-jugadores_dict = {"nombre_jugador": player_stats["player_name"], "seleccion_nacional": nationalteams["team_name"], "club_jugador": squads_and_player["club_team"], 
-                "partidos_seleccion": eurocopa_fem_stats["round"], "posicion": eurocopa_fem_stats["stadium_name"], "valor_mercado": worldcup_venues["city"],
-                "partidos_jugados": worldcup_venues["country"], "minutos_jugados": eurocopa_fem_stats["home_team"], "goles": eurocopa_fem_stats["away_team"],
-                "asistencias": eurocopa_fem_stats["home_score"], "tiros": eurocopa_fem_stats["away_score"], "tarjetas_amarillas": eurocopa_fem_stats["home_penalty"],
-                "tarjetas_rojas": eurocopa_fem_stats["away_penalty"], "paradas": index_referees["name"], "goles_concedidos": player_stats["goals_conceded"], "calificacion_media": index_referees["name"]}
-
-eventos_dict = {}
+partidos = matches_mundial2026.merge(tournament_stages, on="stage_id", how="left")
+partidos = partidos.merge(worldcup_venues, on="venue_id", how="left")
+partidos = partidos.merge(nationalteams, left_on="home_team_id", right_on="team_id", how="left")
+partidos = partidos.merge(nationalteams, left_on="away_team_id", right_on="team_id", how="left")
+partidos = partidos.merge(index_referees, on="referee_id", how="left")
 
 
+partidos = partidos.rename(columns={
+    "match_id": "index_partido",
+    "date": "fecha_partido",
+    "stage_name": "ronda",
+    "stadium_name": "estadio",
+    "city": "ciudad_partido",
+    "country_x": "pais_partido",
+    "team_name_x": "seleccion_local",
+    "team_name_y": "seleccion_visitante",
+    "home_score": "marcador_local",
+    "away_score": "marcador_visitante",
+    "home_penalty_score": "penalty_local",
+    "away_penalty_score": "penalty_visitante",
+    "name": "arbitro_partido"
+})
+
+columnas_partidos = ["index_partido",
+    "fecha_partido", "ronda", "estadio", "ciudad_partido", "pais_partido",
+    "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante",
+    "penalty_local", "penalty_visitante", "arbitro_partido"]
+
+partidos = partidos[columnas_partidos].set_index("index_partido")
 
 
+jugadores = squads_and_player.merge(
+    player_stats, on="player_id", how="left")
 
-partidos = pd.DataFrame({
-    "index_partido": matches_mundial2026["match_id"],
-    "fecha_partido": matches_mundial2026["date"],
-    "ronda": tournament_stages["stage_name"],
-    "estadio": worldcup_venues["stadium_name"],
-    "ciudad_partido": worldcup_venues["city"],
-    "pais_partido": worldcup_venues["country"],
-    "seleccion_local": matches_mundial2026["home_team_id"],
-    "seleccion_visitante": matches_mundial2026["away_team_id"],
-    "marcador_local": matches_mundial2026["home_score"],
-    "marcador_visitante": matches_mundial2026["away_score"],
-    "prorroga": matches_mundial2026["extra_time"],
-    "penalty_local": matches_mundial2026["home_penalty_score"],
-    "penalty_visitante": matches_mundial2026["away_penalty_score"],
-    "arbitro_partido": index_referees["name"]
-}).set_index("index_partido")
+jugadores = jugadores.merge(nationalteams, left_on="team_id_x", right_on="team_id", how="left")
+
+print(jugadores.columns)
+jugadores = jugadores.rename(
+    columns={
+        "player_name_x": "nombre_jugador",
+        "team_name": "seleccion_nacional",
+        "club_team": "club_jugador",
+        "caps": "partidos_seleccion",
+        "position_x": "posicion",
+        "market_value_eur": "valor_mercado",
+        "matches_played": "partidos_jugados",
+        "minutes_played": "minutos_jugados",
+        "goals": "goles",
+        "assists": "asistencias",
+        "shots": "tiros",
+        "yellow_cards": "tarjetas_amarillas",
+        "red_cards": "tarjetas_rojas",
+        "saves": "paradas",
+        "goals_conceded": "goles_concedidos",
+        "average_rating": "calificacion_media",
+    }
+)
+
+columnas_jugadores = [
+    "nombre_jugador",
+    "seleccion_nacional",
+    "club_jugador",
+    "partidos_seleccion",
+    "posicion",
+    "valor_mercado",
+    "partidos_jugados",
+    "minutos_jugados",
+    "goles",
+    "asistencias",
+    "tiros",
+    "tarjetas_amarillas",
+    "tarjetas_rojas",
+    "paradas",
+    "goles_concedidos",
+    "calificacion_media",
+]
+
+jugadores = jugadores[columnas_jugadores].set_index("nombre_jugador")
+
+eventos = match_register.merge(nationalteams, on="team_id", how="left")
+eventos = eventos.merge(squads_and_player, on="player_id", how="left")
+
+eventos = eventos.rename(
+    columns={
+        "event_id": "index_evento",
+        "minute": "minuto_evento",
+        "match_id": "index_partido",
+        "player_name": "nombre_jugador",
+        "event_type": "tipo_evento",
+        "team_name": "seleccion_evento",
+    }
+)
+
+cols_eventos = [
+    "index_evento",
+    "minuto_evento",
+    "index_partido",
+    "nombre_jugador",
+    "tipo_evento",
+    "seleccion_evento",
+]
+eventos = (eventos[cols_eventos].set_index("index_evento").sort_index())
 
 
-jugadores = pd.DataFrame({
-    "nombre_jugador": player_stats["player_name"],
-    "seleccion_nacional": squads_and_player["club_team"],
-    "club_jugador": squads_and_player["club_team"],
-    "partidos_seleccion": player_stats["matches_played"],
-    "posicion": player_stats["position"],
-    "valor_mercado": squads_and_player["market_value_eur"],
-    "partidos_jugados": player_stats["matches_played"],
-    "minutos_jugados": player_stats["minutes_played"],
-    "goles": player_stats["goals"],
-    "asistencias": player_stats["assists"],
-    "tiros": player_stats["shots"],
-    "tarjetas_amarillas": player_stats["yellow_cards"],
-    "tarjetas_rojas": player_stats["red_cards"],
-    "paradas": player_stats["saves"],
-    "goles_concedidos": player_stats["goals_conceded"],
-    "calificacion_media": player_stats["average_rating"]
-}).set_index("nombre_jugador")
+partidos_nulos = pd.DataFrame({"dtypes": partidos.dtypes.astype(str), "nulos": partidos.isna().sum(), "pct_nulos": partidos.isna().mean().round(2), "n_unicos": partidos.nunique(dropna=False)})
+print(partidos_nulos)
 
+jugadores_nulos = pd.DataFrame({"dtypes": jugadores.dtypes.astype(str), "nulos": jugadores.isna().sum(), "pct_nulos": jugadores.isna().mean().round(2), "n_unicos": jugadores.nunique(dropna=False)})
+print(jugadores_nulos)
 
-eventos = pd.DataFrame({
-    "index_evento": match_register["event_id"],
-    "minuto_evento": match_register["minute"],
-    "index_partido": match_register["match_id"],
-    "nombre_jugador": match_register["player_id"],
-    "tipo_evento": match_register["event_type"],
-    "seleccion_evento": match_register["team_id"]
-}).set_index("index_evento")
-
-
-pd.display(partidos)
-pd.display(jugadores)
-pd.display(eventos)
+eventos_nulos = pd.DataFrame({"dtypes": eventos.dtypes.astype(str), "nulos": eventos.isna().sum(), "pct_nulos": eventos.isna().mean().round(2), "n_unicos": eventos.nunique(dropna=False)})
+print(eventos_nulos)
