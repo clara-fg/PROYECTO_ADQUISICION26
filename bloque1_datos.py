@@ -123,11 +123,28 @@ cols_eventos = [
 eventos = (eventos[cols_eventos].set_index("index_evento").sort_index())
 
 
-partidos_nulos = pd.DataFrame({"dtypes": partidos.dtypes.astype(str), "nulos": partidos.isna().sum(), "pct_nulos": partidos.isna().mean().round(2), "n_unicos": partidos.nunique(dropna=False)})
-print(partidos_nulos)
-
-jugadores_nulos = pd.DataFrame({"dtypes": jugadores.dtypes.astype(str), "nulos": jugadores.isna().sum(), "pct_nulos": jugadores.isna().mean().round(2), "n_unicos": jugadores.nunique(dropna=False)})
-print(jugadores_nulos)
-
-eventos_nulos = pd.DataFrame({"dtypes": eventos.dtypes.astype(str), "nulos": eventos.isna().sum(), "pct_nulos": eventos.isna().mean().round(2), "n_unicos": eventos.nunique(dropna=False)})
-print(eventos_nulos)
+partidos.drop_duplicates()
+ 
+resumen_partidos = pd.DataFrame({"dtype": partidos.dtypes,
+"nulos": partidos.isna().sum(),
+"pct_nulos": partidos.isna().mean().mul(100),
+"n_unicos": partidos.nunique(dropna=False) }).sort_values("pct_nulos", ascending=False)
+ 
+partidos["penalty_local"].fillna(0)
+partidos["penalty_visitante"].fillna(0)
+ 
+ 
+jugadores.drop_duplicates()
+ 
+resumen_jugadores = pd.DataFrame({"dtype": jugadores.dtypes,
+"nulos": jugadores.isna().sum(),
+"pct_nulos": jugadores.isna().mean().mul(100),
+"n_unicos": jugadores.nunique(dropna=False) }).sort_values("pct_nulos", ascending=False)
+ 
+ 
+eventos.drop_duplicates()
+ 
+resumen_eventos = pd.DataFrame({"dtype": eventos.dtypes,
+"nulos": eventos.isna().sum(),
+"pct_nulos": eventos.isna().mean().mul(100),
+"n_unicos": eventos.nunique(dropna=False) }).sort_values("pct_nulos", ascending=False)
