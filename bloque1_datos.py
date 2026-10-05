@@ -1,5 +1,8 @@
 import pandas as pd
 import numpy as np
+import matplotlib.pyplot as plt
+import re
+from sklearn.linear_model import LinearRegression
 
 eurocopa_fem_stats = pd.read_csv("2001eurocopa_fem_stats.csv", sep = ",")
 match_lineups = pd.read_csv("2026match_lineups.csv", sep = ";")
@@ -13,138 +16,206 @@ matches_mundial2026 = pd.read_csv("matches_mundial2026.csv", sep = ";")
 tournament_stages = pd.read_csv("tournament_stages.csv", sep = ",")
 worldcup_venues = pd.read_csv("worldcup_venues.csv", sep = ";")
 
-ficheros = [eurocopa_fem_stats, match_lineups, match_register, nationalteams,
-    player_stats, squads_and_player, index_referees, matches_mundial202, matches_mundial2026,
+ficheros = [match_lineups, match_register, nationalteams,
+    player_stats, squads_and_player, index_referees, matches_mundial2026,
     tournament_stages, worldcup_venues]
 for fichero in ficheros:
     print(fichero.columns)
 
-partidos = matches_mundial2026.merge(tournament_stages, on="stage_id", how="left")
-partidos = partidos.merge(worldcup_venues, on="venue_id", how="left")
-partidos = partidos.merge(nationalteams, left_on="home_team_id", right_on="team_id", how="left")
-partidos = partidos.merge(nationalteams, left_on="away_team_id", right_on="team_id", how="left")
-partidos = partidos.merge(index_referees, on="referee_id", how="left")
+partidos = pd.merge(matches_mundial2026[["match_id", "date", "home_score", "away_score", "home_penalty_score", "away_penalty_score", "venue_id", "stage_id", "referee_id", "home_team_id", "away_team_id"]],
+                    tournament_stages[["stage_name", "stage_id"]], on = "stage_id", how = "left")
+partidos = pd.merge(partidos, worldcup_venues[["venue_id", "city", "country", "stadium_name"]], on = "venue_id", how = "left")
+partidos = pd.merge(partidos, index_referees[["referee_id", "name"]], on = "referee_id", how = "left")
+partidos = pd.merge(partidos, nationalteams[["team_id", "team_name"]], left_on = "home_team_id", right_on = "team_id", how = "left")
+partidos = partidos.rename(columns = {"team_name": "seleccion_local"})
+partidos = partidos.drop(columns = {"team_id"})
+partidos = pd.merge(partidos, nationalteams[["team_id", "team_name"]], left_on = "away_team_id", right_on = "team_id", how = "left")
+
+partidos = partidos.rename(columns = {"match_id": "index_partido", "date": "fecha_partido", "stage_name": "ronda", 
+                                      "stadium_name": "estadio", "city": "ciudad_partido", "country": "pais_partido", 
+                                      "team_name": "seleccion_visitante", "home_score": "marcador_local", "away_score": "marcador_visitante",
+                                      "home_penalty_score": "penalty_local", "away_penalty_score": "penalty_visitante", "name": "arbitro_partido"})
+partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio", "ciudad_partido", "pais_partido", 
+                    "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante", "arbitro_partido"]]
+partidos = partidos.set_index("index_partido")
+partidos
+
+jugadores = pd.merge(player_stats, squads_and_player[["player_id", "club_team", "market_value_eur", "caps"]], on = "player_id", how = "left")
+jugadores = pd.merge(jugadores, nationalteams[["team_id", "team_name"]], on = "team_id", how = "left")
+
+jugadores = jugadores.rename(columns = {"player_name": "nombre_jugador", "team_name": "seleccion_nacional", "club_team": "club_jugador", 
+                                      "caps": "partidos_seleccion", "position": "posicion", "market_value_eur": "valor_mercado", 
+                                      "matches_played": "partidos_jugados", "minutes_played": "minutos_jugados", "goals": "goles",
+                                      "assists": "asistencias", "shots": "tiros", "yellow_cards": "tarjetas_amarillas",
+                                      "red_cards": "tarjetas_rojas", "saves": "paradas", "goals_conceded": "goles_concedidos", "average_rating": "calificacion_media"})
+
+jugadores = jugadores[["nombre_jugador", "seleccion_nacional", "club_jugador", "partidos_seleccion", "posicion", "valor_mercado", 
+                    "partidos_jugados", "minutos_jugados", "goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas",
+                    "paradas", "goles_concedidos", "calificacion_media"]]
+jugadores = jugadores.set_index("nombre_jugador")
+jugadores
+
+eventos = pd.merge(match_register, player_stats[["player_id", "player_name"]], on = "player_id", how = "left")
+eventos = pd.merge(eventos, nationalteams[["team_id", "team_name"]], on = "team_id", how = "left")
+
+eventos = eventos.rename(columns = {"event_id": "index_evento", "minute": "minuto_evento", "match_id": "index_partido", 
+                                      "player_name": "nombre_jugador", "event_type": "tipo_evento", "team_name": "seleccion_evento"})
+
+eventos = eventos[["index_evento", "minuto_evento", "index_partido", "nombre_jugador", "tipo_evento", "seleccion_evento"]]
+eventos = eventos.set_index("index_evento")
+eventos
+
+def resumen(df):
+    resumen = pd.DataFrame({"dtype": df.dtypes,
+    "nulos": df.isna().sum(),
+    "pct_nulos": (df.isna().mean()) * 100,
+    "n_unicos": df.nunique(dropna=False)}).sort_values("pct_nulos", ascending=False)
+    return resumen
+
+resumen(partidos)
+
+partidos_copia1 = partidos.copy() #Trabajamos con una copia
+print(partidos_copia1.duplicated().sum())
+#Eliminamos los duplicados
+partidos_copia1 = partidos_copia1.drop_duplicates()
+#En penaltis los datos faltantes se pueden sustituir por cero
+partidos_copia1["penalty_local"] = partidos_copia1["penalty_local"].fillna(0)
+partidos_copia1["penalty_visitante"] = partidos_copia1["penalty_visitante"].fillna(0)
+
+resumen(partidos_copia1)
+
+columnas = ["ronda", "pais_partido", "ciudad_partido", "marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante"]
+for columna in columnas:
+    print(partidos_copia1[columna].value_counts())
+    print()
+
+#Errores en pais_partido, y los penaltis estan multiplicados por 10
+partidos_copia1["pais_partido"] = partidos_copia1["pais_partido"].replace("usa", "USA")
+partidos_copia1["penalty_local"] = partidos_copia1["penalty_local"] / 10
+partidos_copia1["penalty_visitante"] = partidos_copia1["penalty_visitante"] / 10
+
+print(jugadores.duplicated().sum())
+jugadores_copia1 = jugadores.copy()
+jugadores_copia1 = jugadores_copia1.drop_duplicates()
+resumen(jugadores_copia1)
+
+#En goles concedidos, paradas, tiros, goles, asistencias y tarjetas los datos faltantes se pueden sustituir por cero
+jugadores_copia1["goles_concedidos"] = jugadores_copia1["goles_concedidos"].fillna(0)
+jugadores_copia1["paradas"] = jugadores_copia1["paradas"].fillna(0)
+jugadores_copia1["tiros"] = jugadores_copia1["tiros"].fillna(0)
+jugadores_copia1["goles"] = jugadores_copia1["goles"].fillna(0)
+jugadores_copia1["asistencias"] = jugadores_copia1["asistencias"].fillna(0)
+jugadores_copia1["tarjetas_amarillas"] = jugadores_copia1["tarjetas_amarillas"].fillna(0)
+jugadores_copia1["tarjetas_rojas"] = jugadores_copia1["tarjetas_rojas"].fillna(0)
+
+print(eventos.duplicated().sum())
+eventos_copia1 = eventos.copy()
+eventos_copia1 = eventos_copia1.drop_duplicates()
+resumen(eventos_copia1)
 
 
-partidos = partidos.rename(columns={
-    "match_id": "index_partido",
-    "date": "fecha_partido",
-    "stage_name": "ronda",
-    "stadium_name": "estadio",
-    "city": "ciudad_partido",
-    "country_x": "pais_partido",
-    "team_name_x": "seleccion_local",
-    "team_name_y": "seleccion_visitante",
-    "home_score": "marcador_local",
-    "away_score": "marcador_visitante",
-    "home_penalty_score": "penalty_local",
-    "away_penalty_score": "penalty_visitante",
-    "name": "arbitro_partido"
-})
+print(eventos_copia1["tipo_evento"].value_counts())
+print(eventos_copia1["seleccion_evento"].value_counts())
+#Hay inconsistencias en tipo evento y en seleccion evento hay equipos que no son nacionales, son errores
+eventos_copia1["tipo_evento"] = eventos_copia1["tipo_evento"].replace("Review VAR", "VAR Review")
+def seleccion_erronea(seleccion):
+    if seleccion in ["Bayern Munich", "Real Madrid", "Manchester City", "Catalonia", "Zanzibar", "Greenland", "Tibet"]:
+        return True
+    return False
+eventos_copia1 = eventos_copia1.drop(eventos_copia1[eventos_copia1["seleccion_evento"].apply(seleccion_erronea)].index)
 
-columnas_partidos = ["index_partido",
-    "fecha_partido", "ronda", "estadio", "ciudad_partido", "pais_partido",
-    "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante",
-    "penalty_local", "penalty_visitante", "arbitro_partido"]
+eventos_copia1 = eventos_copia1.reset_index()
+print(eventos_copia1.describe())
 
-partidos = partidos[columnas_partidos].set_index("index_partido")
+#Hay valores negativos en index_evento
+print(eventos_copia1.loc[eventos_copia1["index_evento"] < 0, "index_evento"].count())
+eventos_copia1["index_evento"] = eventos_copia1.index + 1
+eventos_copia1 = eventos_copia1.set_index("index_evento")
 
+#Hay valores anómalos en minuto evento
+#Podemos representar un grafico con los minutos para ver cuantos anomalos hay, se ve bien con el box plot y el IQR
+plt.boxplot(eventos_copia1["minuto_evento"].dropna(), vert = False)
+plt.show()
 
-jugadores = squads_and_player.merge(
-    player_stats, on="player_id", how="left")
+#Hay 6 valores anomalos, 1 negativo y 5 positivos y muy grandes
 
-jugadores = jugadores.merge(nationalteams, left_on="team_id_x", right_on="team_id", how="left")
+q1 = eventos_copia1["minuto_evento"].quantile(0.25)
+q3 = eventos_copia1["minuto_evento"].quantile(0.75)
+iqr = q3 - q1
+limite_inferior = q1 - 1.5 * iqr
+limite_superior = q3 + 1.5 * iqr
 
-print(jugadores.columns)
-jugadores = jugadores.rename(
-    columns={
-        "player_name_x": "nombre_jugador",
-        "team_name": "seleccion_nacional",
-        "club_team": "club_jugador",
-        "caps": "partidos_seleccion",
-        "position_x": "posicion",
-        "market_value_eur": "valor_mercado",
-        "matches_played": "partidos_jugados",
-        "minutes_played": "minutos_jugados",
-        "goals": "goles",
-        "assists": "asistencias",
-        "shots": "tiros",
-        "yellow_cards": "tarjetas_amarillas",
-        "red_cards": "tarjetas_rojas",
-        "saves": "paradas",
-        "goals_conceded": "goles_concedidos",
-        "average_rating": "calificacion_media",
-    }
-)
+#Podemos ponerlos como nan para luego imputarlos con los demás que faltan
+eventos_copia1.loc[(eventos_copia1["minuto_evento"] < limite_inferior) | (eventos_copia1["minuto_evento"] > limite_superior), "minuto_evento"] = np.nan
 
-columnas_jugadores = [
-    "nombre_jugador",
-    "seleccion_nacional",
-    "club_jugador",
-    "partidos_seleccion",
-    "posicion",
-    "valor_mercado",
-    "partidos_jugados",
-    "minutos_jugados",
-    "goles",
-    "asistencias",
-    "tiros",
-    "tarjetas_amarillas",
-    "tarjetas_rojas",
-    "paradas",
-    "goles_concedidos",
-    "calificacion_media",
-]
+partidos_copia1["fecha_partido"].value_counts()
 
-jugadores = jugadores[columnas_jugadores].set_index("nombre_jugador")
+#Reemplazamos lo que contenga jun por 06 y jul por 07
+partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].astype(str).str.lower()
+partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].replace(r"\b\w*jun\w*\b", "06", regex = True)
+partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].replace(r"\b\w*jul\w*\b", "07", regex = True)
 
-eventos = match_register.merge(nationalteams, on="team_id", how="left")
-eventos = eventos.merge(squads_and_player, on="player_id", how="left")
+#Ahora podemos quitar el 2026 y el t19:00:00z limpiar las fechas
 
-eventos = eventos.rename(
-    columns={
-        "event_id": "index_evento",
-        "minute": "minuto_evento",
-        "match_id": "index_partido",
-        "player_name": "nombre_jugador",
-        "event_type": "tipo_evento",
-        "team_name": "seleccion_evento",
-    }
-)
-
-cols_eventos = [
-    "index_evento",
-    "minuto_evento",
-    "index_partido",
-    "nombre_jugador",
-    "tipo_evento",
-    "seleccion_evento",
-]
-eventos = (eventos[cols_eventos].set_index("index_evento").sort_index())
+partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].replace(r"t.*z", "", regex = True)
+partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].str.replace("2026", "")
+partidos_copia1
 
 
-partidos.drop_duplicates()
- 
-resumen_partidos = pd.DataFrame({"dtype": partidos.dtypes,
-"nulos": partidos.isna().sum(),
-"pct_nulos": partidos.isna().mean().mul(100),
-"n_unicos": partidos.nunique(dropna=False) }).sort_values("pct_nulos", ascending=False)
- 
-partidos["penalty_local"].fillna(0)
-partidos["penalty_visitante"].fillna(0)
- 
- 
-jugadores.drop_duplicates()
- 
-resumen_jugadores = pd.DataFrame({"dtype": jugadores.dtypes,
-"nulos": jugadores.isna().sum(),
-"pct_nulos": jugadores.isna().mean().mul(100),
-"n_unicos": jugadores.nunique(dropna=False) }).sort_values("pct_nulos", ascending=False)
- 
- 
-eventos.drop_duplicates()
- 
-resumen_eventos = pd.DataFrame({"dtype": eventos.dtypes,
-"nulos": eventos.isna().sum(),
-"pct_nulos": eventos.isna().mean().mul(100),
-"n_unicos": eventos.nunique(dropna=False) }).sort_values("pct_nulos", ascending=False)
+def fechas(fecha):
+    pattern_fecha = re.search(r"(\d{1,2}).*?(\d{2})", fecha).groups()
+    if pattern_fecha[0] in ("06", "07") and pattern_fecha[1] not in ("06", "07"):
+        return f"{pattern_fecha[1]}/{pattern_fecha[0]}/2026"
+    elif pattern_fecha[0] in ("06", "07", "7") and pattern_fecha[1] in ("06", "07", "7"):
+        return "06/07/2026"
+    else:
+        return f"{pattern_fecha[0]}/{pattern_fecha[1]}/2026"
+
+partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].apply(fechas)
+partidos_copia1
+
+#Valor mercado
+jugadores_imputed_valor_mercado = jugadores_copia1.copy()
+jugadores_imputed_valor_mercado["valor_mercado"] = jugadores_imputed_valor_mercado["valor_mercado"].fillna(jugadores_copia1.groupby("seleccion_nacional")["valor_mercado"].transform("mean"))
+#Comprobamos que no quedan nulos
+nulos = jugadores_imputed_valor_mercado["calificacion_media"].isna().sum()
+print(nulos)
+
+#Calificacion media
+#Distinguimos entre los que son porteros y los que no
+#Primero imputamos los porteros
+jugadores_imputed_porteros = jugadores_imputed_valor_mercado.copy()
+columnas = ["paradas", "goles_concedidos"]
+
+train = jugadores_imputed_porteros.loc[jugadores_imputed_porteros["posicion"] == "GK"]
+train = train.dropna(subset=["calificacion_media"])
+mask = (jugadores_imputed_porteros["posicion"] == "GK") & (jugadores_imputed_porteros["calificacion_media"].isna())
+
+model = LinearRegression().fit(train[columnas], train["calificacion_media"])
+jugadores_imputed_porteros.loc[mask, "calificacion_media"] = model.predict(jugadores_imputed_porteros.loc[mask, columnas])
+
+#Ahora el resto
+jugadores_imputed_total = jugadores_imputed_porteros.copy()
+columnas = ["goles", "asistencias", "tarjetas_amarillas", "tarjetas_rojas"]
+
+train = jugadores_imputed_total.loc[jugadores_imputed_total["posicion"] != "GK"]
+train = train.dropna(subset=["calificacion_media"])
+mask = (jugadores_imputed_total["posicion"] != "GK") & (jugadores_imputed_total["calificacion_media"].isna())
+
+model = LinearRegression().fit(train[columnas], train["calificacion_media"])
+jugadores_imputed_total.loc[mask, "calificacion_media"] = model.predict(jugadores_imputed_total.loc[mask, columnas])
+
+#Comprobamos que no quedan nulos
+nulos = jugadores_imputed_total["calificacion_media"].isna().sum()
+print(nulos)
+
+eventos_imputed = eventos_copia1.copy()
+
+def interpolacion(minutos):
+    return minutos.interpolate(method = "linear")
+eventos_imputed["minuto_evento"] = eventos_imputed.groupby("index_partido")["minuto_evento"].transform(interpolacion)
+eventos_imputed["minuto_evento"] = eventos_imputed["minuto_evento"].bfill()
+
+print(partidos_copia1)
+print(jugadores_imputed_total)
+print(eventos_imputed)
