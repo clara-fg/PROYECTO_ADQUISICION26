@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import re
 from sklearn.linear_model import LinearRegression
 
+#APARTADO 1
 eurocopa_fem_stats = pd.read_csv("2001eurocopa_fem_stats.csv", sep = ",")
 match_lineups = pd.read_csv("2026match_lineups.csv", sep = ";")
 match_register = pd.read_csv("2026match_register.csv", sep = ";")
@@ -20,7 +21,11 @@ ficheros = [match_lineups, match_register, nationalteams,
     player_stats, squads_and_player, index_referees, matches_mundial2026,
     tournament_stages, worldcup_venues]
 for fichero in ficheros:
+    print(fichero.shape)
     print(fichero.columns)
+    print(fichero.dtypes)
+
+#APARTADO 2 Y 3
 
 partidos = pd.merge(matches_mundial2026[["match_id", "date", "home_score", "away_score", "home_penalty_score", "away_penalty_score", "venue_id", "stage_id", "referee_id", "home_team_id", "away_team_id"]],
                     tournament_stages[["stage_name", "stage_id"]], on = "stage_id", how = "left")
@@ -38,7 +43,7 @@ partidos = partidos.rename(columns = {"match_id": "index_partido", "date": "fech
 partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio", "ciudad_partido", "pais_partido", 
                     "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante", "arbitro_partido"]]
 partidos = partidos.set_index("index_partido")
-partidos
+
 
 jugadores = pd.merge(player_stats, squads_and_player[["player_id", "club_team", "market_value_eur", "caps"]], on = "player_id", how = "left")
 jugadores = pd.merge(jugadores, nationalteams[["team_id", "team_name"]], on = "team_id", how = "left")
@@ -53,7 +58,7 @@ jugadores = jugadores[["nombre_jugador", "seleccion_nacional", "club_jugador", "
                     "partidos_jugados", "minutos_jugados", "goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas",
                     "paradas", "goles_concedidos", "calificacion_media"]]
 jugadores = jugadores.set_index("nombre_jugador")
-jugadores
+
 
 eventos = pd.merge(match_register, player_stats[["player_id", "player_name"]], on = "player_id", how = "left")
 eventos = pd.merge(eventos, nationalteams[["team_id", "team_name"]], on = "team_id", how = "left")
@@ -63,7 +68,8 @@ eventos = eventos.rename(columns = {"event_id": "index_evento", "minute": "minut
 
 eventos = eventos[["index_evento", "minuto_evento", "index_partido", "nombre_jugador", "tipo_evento", "seleccion_evento"]]
 eventos = eventos.set_index("index_evento")
-eventos
+
+#APARTADO 4
 
 def resumen(df):
     resumen = pd.DataFrame({"dtype": df.dtypes,
@@ -72,7 +78,7 @@ def resumen(df):
     "n_unicos": df.nunique(dropna=False)}).sort_values("pct_nulos", ascending=False)
     return resumen
 
-resumen(partidos)
+print(resumen(partidos))
 
 partidos_copia1 = partidos.copy() #Trabajamos con una copia
 print(partidos_copia1.duplicated().sum())
@@ -82,7 +88,7 @@ partidos_copia1 = partidos_copia1.drop_duplicates()
 partidos_copia1["penalty_local"] = partidos_copia1["penalty_local"].fillna(0)
 partidos_copia1["penalty_visitante"] = partidos_copia1["penalty_visitante"].fillna(0)
 
-resumen(partidos_copia1)
+print(resumen(partidos_copia1))
 
 columnas = ["ronda", "pais_partido", "ciudad_partido", "marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante"]
 for columna in columnas:
@@ -111,7 +117,7 @@ jugadores_copia1["tarjetas_rojas"] = jugadores_copia1["tarjetas_rojas"].fillna(0
 print(eventos.duplicated().sum())
 eventos_copia1 = eventos.copy()
 eventos_copia1 = eventos_copia1.drop_duplicates()
-resumen(eventos_copia1)
+print(resumen(eventos_copia1))
 
 
 print(eventos_copia1["tipo_evento"].value_counts())
@@ -132,6 +138,8 @@ print(eventos_copia1.loc[eventos_copia1["index_evento"] < 0, "index_evento"].cou
 eventos_copia1["index_evento"] = eventos_copia1.index + 1
 eventos_copia1 = eventos_copia1.set_index("index_evento")
 
+#APARTADO 5
+
 #Hay valores anómalos en minuto evento
 #Podemos representar un grafico con los minutos para ver cuantos anomalos hay, se ve bien con el box plot y el IQR
 plt.boxplot(eventos_copia1["minuto_evento"].dropna(), vert = False)
@@ -148,7 +156,9 @@ limite_superior = q3 + 1.5 * iqr
 #Podemos ponerlos como nan para luego imputarlos con los demás que faltan
 eventos_copia1.loc[(eventos_copia1["minuto_evento"] < limite_inferior) | (eventos_copia1["minuto_evento"] > limite_superior), "minuto_evento"] = np.nan
 
-partidos_copia1["fecha_partido"].value_counts()
+#APARTADO 6
+
+print(partidos_copia1["fecha_partido"].value_counts())
 
 #Reemplazamos lo que contenga jun por 06 y jul por 07
 partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].astype(str).str.lower()
@@ -159,7 +169,7 @@ partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].replace(r"\b
 
 partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].replace(r"t.*z", "", regex = True)
 partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].str.replace("2026", "")
-partidos_copia1
+
 
 
 def fechas(fecha):
@@ -172,7 +182,9 @@ def fechas(fecha):
         return f"{pattern_fecha[0]}/{pattern_fecha[1]}/2026"
 
 partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].apply(fechas)
-partidos_copia1
+print(partidos_copia1)
+
+#APARTADO 7
 
 #Valor mercado
 jugadores_imputed_valor_mercado = jugadores_copia1.copy()
@@ -219,3 +231,9 @@ eventos_imputed["minuto_evento"] = eventos_imputed["minuto_evento"].bfill()
 print(partidos_copia1)
 print(jugadores_imputed_total)
 print(eventos_imputed)
+
+#APARTADO 8
+
+partidos_copia1.to_excel("partidosWC26.xlsx", index = False)
+eventos_imputed.to_excel("eventosWC26.xlsx", index = False)
+jugadores_imputed_total.to_excel("jugadoresWC2026.xlsx", index = False)
