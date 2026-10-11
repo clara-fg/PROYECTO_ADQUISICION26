@@ -27,7 +27,7 @@ for fichero in ficheros:
 
 #APARTADO 2 Y 3
 
-partidos = pd.merge(matches_mundial2026[["match_id", "date", "home_score", "away_score", "home_penalty_score", "away_penalty_score", "venue_id", "stage_id", "referee_id", "home_team_id", "away_team_id"]],
+partidos = pd.merge(matches_mundial2026[["match_id", "date", "home_score", "away_score", "result_type", "home_penalty_score", "away_penalty_score", "venue_id", "stage_id", "referee_id", "home_team_id", "away_team_id"]],
                     tournament_stages[["stage_name", "stage_id"]], on = "stage_id", how = "left")
 partidos = pd.merge(partidos, worldcup_venues[["venue_id", "city", "country", "stadium_name"]], on = "venue_id", how = "left")
 partidos = pd.merge(partidos, index_referees[["referee_id", "name"]], on = "referee_id", how = "left")
@@ -38,10 +38,10 @@ partidos = pd.merge(partidos, nationalteams[["team_id", "team_name"]], left_on =
 
 partidos = partidos.rename(columns = {"match_id": "index_partido", "date": "fecha_partido", "stage_name": "ronda", 
                                       "stadium_name": "estadio", "city": "ciudad_partido", "country": "pais_partido", 
-                                      "team_name": "seleccion_visitante", "home_score": "marcador_local", "away_score": "marcador_visitante",
+                                      "team_name": "seleccion_visitante", "home_score": "marcador_local", "away_score": "marcador_visitante", "result_type": "prorroga",
                                       "home_penalty_score": "penalty_local", "away_penalty_score": "penalty_visitante", "name": "arbitro_partido"})
 partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio", "ciudad_partido", "pais_partido", 
-                    "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante", "arbitro_partido"]]
+                    "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "prorroga", "penalty_local", "penalty_visitante", "arbitro_partido"]]
 partidos = partidos.set_index("index_partido")
 
 
@@ -90,10 +90,15 @@ partidos_copia1["penalty_visitante"] = partidos_copia1["penalty_visitante"].fill
 
 print(resumen(partidos_copia1))
 
-columnas = ["ronda", "pais_partido", "ciudad_partido", "marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante"]
+columnas = ["ronda", "pais_partido", "ciudad_partido", "marcador_local", "marcador_visitante", "prorroga", "penalty_local", "penalty_visitante"]
 for columna in columnas:
     print(partidos_copia1[columna].value_counts())
     print()
+
+#Ponemos la columna de prorroga como una variable booleana (True si hubo prorroga o penaltis, False si no)
+prorroga = {"Regular": False, "AET": True, "Penalties": True}
+partidos_copia1["prorroga"] = partidos_copia1["prorroga"].map(prorroga)
+print(partidos_copia1["prorroga"].dtype)
 
 #Errores en pais_partido, y los penaltis estan multiplicados por 10
 partidos_copia1["pais_partido"] = partidos_copia1["pais_partido"].replace("usa", "USA")
