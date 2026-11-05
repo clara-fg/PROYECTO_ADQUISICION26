@@ -158,6 +158,7 @@ fig = px.scatter(
                         "Centrocampista": "palevioletred",
                         "Defensa": "firebrick", 
                         "Portero": "teal"},
+    hover_name = "nombre_jugador",
     hover_data=["seleccion_nacional", "partidos_jugados", "minutos_jugados"],
     labels = {"valor_mercado": "Valor de mercado", "calificacion_media": "Calificación media"},
     title = "Valor de mercado vs Calificación media")
@@ -217,6 +218,7 @@ fig = px.bar(
     text = "ranking",
     color = "calificacion_media",
     color_continuous_scale="Blues",
+    hover_name = "nombre_jugador",
     hover_data=["minutos_jugados", "goles", "asistencias", "valor_mercado"],
     category_orders = {"jugador": top["jugador"].tolist()[::-1]})
 
