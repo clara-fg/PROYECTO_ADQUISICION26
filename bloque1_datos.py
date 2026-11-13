@@ -241,6 +241,6 @@ print(eventos_imputed)
 
 #APARTADO 8
 
-partidos_copia1.to_excel("partidosWC26.xlsx", index = False)
-eventos_imputed.to_excel("eventosWC26.xlsx", index = False)
-jugadores_imputed_total.to_excel("jugadoresWC2026.xlsx", index = False)
+partidos_copia1.to_excel("partidosWC26.xlsx", index = True, index_label = "index_partido")
+eventos_imputed.to_excel("eventosWC26.xlsx", index = True, index_label = "index_evento")
+jugadores_imputed_total.to_excel("jugadoresWC2026.xlsx", index = True, index_label = "nombre_jugador")
