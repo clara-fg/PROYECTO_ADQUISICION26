@@ -27,6 +27,30 @@ for fichero in ficheros:
     print(fichero.columns)
     print(fichero.dtypes)
 
+#En player_stats los nombres con tildes vienen con la codificación rota (e.g. "Juli‡n AndrŽs" en vez de "Julián Andrés")
+#Los nombres bien escritos están en squads_and_player, así que los cogemos de ahí usando el player_id
+#Si en squads_and_player no está o está incompleto (algunos son solo "Mc"), reparamos la codificación del nombre original
+def reparar(texto):
+    if pd.isna(texto) or texto.isascii():
+        return texto
+    octetos = bytearray()
+    for c in texto:
+        try:
+            octetos += c.encode("cp1252")
+        except UnicodeEncodeError:
+            octetos.append(ord(c))
+    return octetos.decode("mac_roman")
+
+nombres_buenos = squads_and_player.set_index("player_id")["player_name"]
+nombres = []
+for i in player_stats.index:
+    nombre = nombres_buenos.get(player_stats.loc[i, "player_id"])
+    if isinstance(nombre, str) and len(nombre.strip()) >= 4:
+        nombres.append(nombre.strip())
+    else:
+        nombres.append(reparar(player_stats.loc[i, "player_name"]))
+player_stats["player_name"] = nombres
+
 #APARTADO 2 Y 3
 
 partidos = pd.merge(matches_mundial2026[["match_id", "date", "home_score", "away_score", "result_type", "home_penalty_score", "away_penalty_score", "venue_id", "stage_id", "referee_id", "home_team_id", "away_team_id"]],
@@ -112,6 +136,13 @@ jugadores_copia1 = jugadores.copy()
 jugadores_copia1 = jugadores_copia1.drop_duplicates()
 resumen(jugadores_copia1)
 
+#En valor_mercado y calificacion_media hay ceros que en realidad son datos que faltan
+#(una calificación de 0 no existe y todos esos jugadores han jugado; un valor de mercado de 0 tampoco es real)
+print((jugadores_copia1["calificacion_media"] == 0).sum(), (jugadores_copia1["valor_mercado"] == 0).sum())
+#Los ponemos como nan para que se imputen igual que el resto de faltantes (y no empeoren la media ni la regresión)
+jugadores_copia1["calificacion_media"] = jugadores_copia1["calificacion_media"].replace(0, np.nan)
+jugadores_copia1["valor_mercado"] = jugadores_copia1["valor_mercado"].replace(0, np.nan)
+
 #En goles concedidos, paradas, tiros, goles, asistencias y tarjetas los datos faltantes se pueden sustituir por cero
 jugadores_copia1["goles_concedidos"] = jugadores_copia1["goles_concedidos"].fillna(0)
 jugadores_copia1["paradas"] = jugadores_copia1["paradas"].fillna(0)
@@ -142,7 +173,9 @@ print(eventos_copia1.describe())
 
 #Hay valores negativos en index_evento
 print(eventos_copia1.loc[eventos_copia1["index_evento"] < 0, "index_evento"].count())
-eventos_copia1["index_evento"] = eventos_copia1.index + 1
+#No son un error de numeración: son copias de eventos reales (mismo partido, jugador y tipo de evento) con el índice cambiado
+#Como drop_duplicates no las detecta (el minuto de la copia está estropeado), las eliminamos y no renumeramos el resto
+eventos_copia1 = eventos_copia1[eventos_copia1["index_evento"] > 0]
 eventos_copia1 = eventos_copia1.set_index("index_evento")
 
 #APARTADO 5
@@ -160,8 +193,10 @@ iqr = q3 - q1
 limite_inferior = q1 - 1.5 * iqr
 limite_superior = q3 + 1.5 * iqr
 
+#El IQR no detecta los negativos pequeños (-10, -5, -2, -1) porque el límite inferior es negativo,
+#pero un minuto nunca puede ser negativo, así que también los marcamos como anómalos
 #Podemos ponerlos como nan para luego imputarlos con los demás que faltan
-eventos_copia1.loc[(eventos_copia1["minuto_evento"] < limite_inferior) | (eventos_copia1["minuto_evento"] > limite_superior), "minuto_evento"] = np.nan
+eventos_copia1.loc[(eventos_copia1["minuto_evento"] < limite_inferior) | (eventos_copia1["minuto_evento"] > limite_superior) | (eventos_copia1["minuto_evento"] < 0), "minuto_evento"] = np.nan
 
 #APARTADO 6
 
@@ -183,10 +218,14 @@ def fechas(fecha):
     pattern_fecha = re.search(r"(\d{1,2}).*?(\d{2})", fecha).groups()
     if pattern_fecha[0] in ("06", "07") and pattern_fecha[1] not in ("06", "07"):
         return f"{pattern_fecha[1]}/{pattern_fecha[0]}/2026"
+    #Si los dos números son 07 es el 7 de julio (antes lo convertíamos en 6 de julio)
+    elif pattern_fecha[0] in ("07", "7") and pattern_fecha[1] in ("07", "7"):
+        return "07/07/2026"
     elif pattern_fecha[0] in ("06", "07", "7") and pattern_fecha[1] in ("06", "07", "7"):
         return "06/07/2026"
     else:
-        return f"{pattern_fecha[0]}/{pattern_fecha[1]}/2026"
+        #zfill(2) añade un 0 delante si el día tiene una cifra (03/07 y no 3/07)
+        return f"{pattern_fecha[0].zfill(2)}/{pattern_fecha[1]}/2026"
 
 partidos_copia1["fecha_partido"] = partidos_copia1["fecha_partido"].apply(fechas)
 print(partidos_copia1)
@@ -197,7 +236,7 @@ print(partidos_copia1)
 jugadores_imputed_valor_mercado = jugadores_copia1.copy()
 jugadores_imputed_valor_mercado["valor_mercado"] = jugadores_imputed_valor_mercado["valor_mercado"].fillna(jugadores_copia1.groupby("seleccion_nacional")["valor_mercado"].transform("mean"))
 #Comprobamos que no quedan nulos
-nulos = jugadores_imputed_valor_mercado["calificacion_media"].isna().sum()
+nulos = jugadores_imputed_valor_mercado["valor_mercado"].isna().sum()
 print(nulos)
 
 #Calificacion media
@@ -238,6 +277,11 @@ eventos_imputed["minuto_evento"] = eventos_imputed["minuto_evento"].bfill()
 print(partidos_copia1)
 print(jugadores_imputed_total)
 print(eventos_imputed)
+
+#Comprobaciones finales: sin duplicados en eventos, minutos entre 0 y 130 y sin ceros en calificación ni valor de mercado
+print(eventos_imputed.duplicated().sum())
+print(eventos_imputed["minuto_evento"].min(), eventos_imputed["minuto_evento"].max())
+print((jugadores_imputed_total["calificacion_media"] <= 0).sum(), (jugadores_imputed_total["valor_mercado"] <= 0).sum())
 
 #APARTADO 8
 
