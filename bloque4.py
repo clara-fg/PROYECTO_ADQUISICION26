@@ -1,3 +1,407 @@
+import pandas as pd
+import requests
+import re
+import time
+import unicodedata
+import matplotlib.pyplot as plt
+from getpass import getpass
+import json
+import os
+
+URL = "https://api.football-data.org/v4" # url de la API 
+
+r"""Ejercicio 2: """
+# almacenamos la información de la API en ficheros .json para no tener que introducir la API-key en cada ejecución
+# (y para que el notebook funcione sin API-key si se entregan estos ficheros junto al notebook).
+# Mundial: wc2026.json. Ligas: liga_PL.json, liga_PD.json, liga_BL1.json, liga_SA.json y liga_FL1.json
+ficheros = ["wc2026.json", "liga_PL.json", "liga_PD.json", "liga_BL1.json", "liga_SA.json", "liga_FL1.json"]
+
+# la API-key solo se pide si falta alguno de los ficheros
+faltan = False
+for fichero in ficheros:
+    if not os.path.exists(fichero):
+        faltan = True
+
+headers = {}
+if faltan:
+    API_TOKEN = getpass("Introduce el token de football-data.org: ")
+    headers = {"X-Auth-Token": API_TOKEN}
+
+# Mundial 2026: si el fichero ya existe, simplemente se lee y se carga como json; si no, se pide a la API (una única llamada)
+if os.path.exists("wc2026.json"):
+    with open("wc2026.json", "r", encoding="utf-8") as f:
+        datos = json.load(f)
+else:
+    r = requests.get(
+        URL + "/competitions/WC/teams",
+        headers=headers,
+        params={"season": 2026},
+        timeout=30
+    )
+    datos = r.json()
+
+    # si el código de status es diferente de 200 --> hay un error y NO se guarda el fichero
+    if r.status_code != 200:
+        print("ERROR en la API", r.status_code, datos)
+    else:
+        with open("wc2026.json", "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=4)
+r"""
+Documentación de la API (football-data.org)*
+"""
+- **URL base:** `https://api.football-data.org/v4`. La autenticación se hace con la cabecera `X-Auth-Token` (el token llega por correo al registrarse).
+- **Plan gratuito:** 10 llamadas por minuto, es decir, 1 llamada cada 6 segundos (por eso se usa `time.sleep(7)` entre llamadas), y 12 competiciones, entre ellas el Mundial (`WC`) y las 5 grandes ligas: `PL` (Premier League), `PD` (La Liga), `BL1` (Bundesliga), `SA` (Serie A) y `FL1` (Ligue 1).
+- **Endpoint usado:** `GET /competitions/{código}/teams?season={año}`. Devuelve los equipos de la competición y, dentro de cada uno, su plantilla (`squad`) con el `name`, la `position` y la `dateOfBirth` de cada jugador.
+- **Mundial 2026:** `/competitions/WC/teams?season=2026` → 48 selecciones y sus jugadores con **una sola llamada**.
+- **Ligas:** una llamada por liga → 5 llamadas en total para saber qué clubes juegan en cada una.
+- **Limitaciones:** las plantillas son las actuales de cada equipo (no las de una fecha concreta) y la plantilla de alguna selección incluye también al seleccionador (`position == "Coach"`), que hay que descartar.
+- **Ficheros guardados:** la respuesta de cada llamada se guarda en un `.json` (`wc2026.json` y `liga_XXX.json`); si ya existen, se leen y no hace falta API-key.
+- **Documentación oficial:** https://www.football-data.org/documentation/quickstart
+
+r"""Ejercicio 3: Distribución de la fecha de nacimiento de los jugadores del Mundial 2026"""
+# una única llamada: selecciones del Mundial 2026 con su plantilla
+# los datos ya están cargados en la celda anterior (descargados de la API o leídos de wc2026.json)
+
+lista_equipos = datos["teams"] # lista de selecciones: cada una trae su plantilla en "squad"
+print("Selecciones descargadas:", len(lista_equipos))
+
+
+# pasamos el json (anidado) a tabla: una fila por jugador
+
+filas = []
+for equipo in lista_equipos:
+    for p in equipo.get("squad") or []:
+        if p.get("position") == "Coach":
+            continue
+        fecha = (p.get("dateOfBirth") or "")[:10]
+        filas.append({
+            "seleccion": equipo["name"],
+            "nombre": p.get("name") or "",
+            "fecha_nacimiento": fecha if fecha else None,
+        }) # añadimos la selección en la que juega cada jugaodr, su nombre y fecha de nacimiento
+
+tabla_jugadores = pd.DataFrame(filas)
+print("Jugadores del Mundial 2026:", len(tabla_jugadores))
+print("Sin fecha de nacimiento:", tabla_jugadores["fecha_nacimiento"].isna().sum())
+tabla_jugadores.head()
+
+
+fechas_dt = pd.to_datetime(tabla_jugadores["fecha_nacimiento"], errors="coerce").dropna() # creamos la serie de pandas con las fechas y eliminando las fechas de nacimiento que son nulas --> 1
+jugadores_meses = fechas_dt.dt.month.value_counts().reindex(range(1, 13), fill_value=0) # extraemos el mes de cada fecha y contamos las apariencias 
+# reindex obliga a que aparezcan los 12 meses del año
+
+# esperado si el mes de nacimiento no influyera: reparto proporcional a los días de cada mes
+dias = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+esperado = []
+for d in dias:
+    esperado.append(len(fechas_dt) * d / 365.25)
+# calculamos cuántos jugadores se esperaría que nacieran en cada mes si los nacimientos estuvieran repartidos uniformemente a lo largo del año
+# tenemos en cuenta los años bisiestos
+
+meses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+
+# hacemos el gráfico de lo observado (cuando han nacido realmente) y lo esperado si fuera uniforme
+plt.figure(figsize=(15, 7))
+plt.bar(meses, jugadores_meses.values, color="#2a6f97", label="Observado")
+plt.plot(meses, esperado, color="#e07a1f", marker="o", label="Esperado si fuera uniforme")
+plt.title("Jugadores del Mundial 2026 por mes de nacimiento (n = " + str(len(fechas_dt)) + ")")
+plt.xlabel("Mes")
+plt.ylabel("Número de jugadores")
+plt.legend()
+plt.show()
+
+
+# realizamos el análisis estadístico final de las fechas de nacimiento con una chi cuadrado
+chi2 = 0
+# se calcula para cada uno de los 12 meses el valor: (Observado - Esperado)² / Esperado.
+# la suma de todos los meses es el estadístico chi-cuadrado, que se compara con 19.68:
+# el valor crítico de la tabla para 11 grados de libertad (12 meses - 1) y un nivel de significación del 5 %
+
+for k in range(12):
+    chi2 = chi2 + (jugadores_meses.values[k] - esperado[k]) ** 2 / esperado[k]
+print("Chi-cuadrado:", round(chi2, 2), "(valor crítico con 11 grados de libertad y 5%: 19.68)")
+if chi2 > 19.68:
+    print("La distribución por meses no es uniforme")
+else:
+    print("No hay evidencia de que los meses se distribuyan de forma distinta a la uniforme")
+# jugadores_meses.values[k] --> jugadores observados en ese mes.
+# esperado[k] --> jugadores esperados en ese mes.
+
+# por trimestres
+nombres_trim = ["T1 (ene-mar)", "T2 (abr-jun)", "T3 (jul-sep)", "T4 (oct-dic)"]
+for t in range(4):
+    observado_t = jugadores_meses.values[t * 3: t * 3 + 3].sum()
+    esperado_t = esperado[t * 3] + esperado[t * 3 + 1] + esperado[t * 3 + 2]
+    print(nombres_trim[t], "observado:", observado_t, " esperado:", round(esperado_t, 1),
+          " diferencia:", round((observado_t / esperado_t - 1) * 100, 1), "%")
+
+primer_semestre = jugadores_meses.values[0:6].sum()
+print("Nacidos en el primer semestre:", primer_semestre, "de", len(fechas_dt),
+      "(", round(primer_semestre / len(fechas_dt) * 100, 1), "% )")
+
+
+# agrupamos los meses en trimestres para comparar los nacimientos observados y esperados en cada uno de ellos,
+# y calculamos el porcentaje de jugadores nacidos durante el primer semestre del año 
+# para analizar si existe una mayor concentración de nacimientos en los primeros meses.
+
+r"""Ejercicio 4: Las 5 grandes ligas del Mundial"""
+# leemos el excel de jugadores del Bloque 1
+df_jugadores = pd.read_excel("jugadoresV3.xlsx")
+
+# equipos de las 5 grandes ligas (una llamada por liga)
+ligas = {"PL": "Premier League", "PD": "La Liga", "BL1": "Bundesliga", "SA": "Serie A", "FL1": "Ligue 1"}
+temporada_ligas = 2025  # temporada 2025/26: la que se estaba jugando antes del Mundial
+
+lista_clubes = {}   # liga -> lista de equipos devueltos por la API
+for codigo in ligas:
+    fichero = "liga_" + codigo + ".json"
+    if os.path.exists(fichero): # si la liga ya está guardada, se lee del fichero
+        with open(fichero, "r", encoding="utf-8") as f:
+            datos_liga = json.load(f)
+        lista_clubes[ligas[codigo]] = datos_liga["teams"]
+        print(ligas[codigo], "-> clubes:", len(datos_liga["teams"]))
+    else: # si no, hacemos la peticion de los datos a la API y la guardamos
+        r = requests.get(URL + "/competitions/" + codigo + "/teams", headers=headers,
+                         params={"season": temporada_ligas}, timeout=30)
+        datos_liga = r.json()
+        if r.status_code != 200:
+            print("ERROR en la API", codigo, r.status_code, datos_liga)
+        else:
+            with open(fichero, "w", encoding="utf-8") as f:
+                json.dump(datos_liga, f, ensure_ascii=False, indent=4)
+            lista_clubes[ligas[codigo]] = datos_liga["teams"]
+            print(ligas[codigo], "-> clubes:", len(datos_liga["teams"]))
+        time.sleep(7)     # 10 llamadas por minuto
+
+# si alguna liga ha dado error (por ejemplo, por pasar el límite de llamadas), basta con volver a ejecutar esta celda:
+# las ligas ya guardadas se leen de su fichero y solo se piden las que faltan
+if len(lista_clubes) < 5:
+    print("Faltan ligas por descargar, inténtalo de nuevo")
+
+# limpiamos los nombres de los clubes para poder compararlos
+palabras_genericas = ["fc", "cf", "ac", "afc", "sc", "sv", "as", "ss", "ssc", "us", "cd", "ud", "rc", "rcd",
+                      "club", "de", "del", "la", "c", "f", "calcio", "1"]
+
+
+# Estas funciones sirven para comparar los nombres de los clubes del Excel con los de la API, que no se escriben igual
+# (tildes, mayúsculas, signos y palabras como FC o CF): se pasan a minúsculas, sin tildes ni signos y sin esas palabras genéricas.
+# La función normalizar_texto la hemos implementado a través de la IA. Hemos preguntado a los profesores de prácticas y nos dieron el ok para poder usarla en la entrega del bloque.
+def normalizar_texto(texto: str) -> str:
+    texto = unicodedata.normalize("NFKD", str(texto).lower())
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"[^a-z0-9]+", " ", texto)
+    return " ".join(texto.split())
+
+def limpiar_club(texto: str) -> str:
+    palabras = []
+    for palabra in normalizar_texto(texto).split():
+        if palabra not in palabras_genericas and not palabra.isdigit():
+            palabras.append(palabra)
+    return " ".join(palabras)
+
+# club (limpio) -> liga, y número de jugadores que hay en las plantillas de cada liga
+clubes_liga = {}
+jugadores_liga = {}
+for liga in lista_clubes:
+    jugadores_liga[liga] = 0
+    for equipo in lista_clubes[liga]:
+        clubes_liga[limpiar_club(equipo["name"])] = liga
+        jugadores_liga[liga] = jugadores_liga[liga] + len(equipo.get("squad") or [])
+print(jugadores_liga) # normaliza y simplifica el nombre de un club para facilitar comparaciones
+
+# Clubes del Excel cuyo nombre es muy distinto al de la API: nombre del Excel -> nombre en la API
+correcciones = {
+    "Atalanta Bergamo": "Atalanta BC",
+    "Paris FC": "Paris FC",
+} # corregimos algunos nombre que no corresponden con los nombres de la API
+
+def buscar_liga(club): # recibe el nombre de un club y devuelve la liga a la que pertenece
+    if club in correcciones: # Si el club está en el diccionario de correcciones
+        return clubes_liga.get(limpiar_club(correcciones[club]), "Otras") # usa el nombre corregido si estña en el diccionario correcciones
+    clave = limpiar_club(club) # Limpia y normaliza el nombre
+    if clave == "":
+        return "Otras"
+    if clave in clubes_liga:                # el mismo nombre
+        return clubes_liga[clave] # Busca una coincidencia exacta en el diccionario clubes_liga
+    encontrados = []
+    for otro in clubes_liga:                # el club del Excel es una versión más corta del de la API
+        palabras_otro = otro.split()
+        dentro = True
+        for palabra in clave.split():
+            if palabra not in palabras_otro:
+                dentro = False
+        if dentro:
+            encontrados.append(otro)
+    if len(encontrados) == 1:               # si hay más de una opción es ambiguo: no lo asignamos
+        return clubes_liga[encontrados[0]] # si encuentra una única coincidencia, devuelve la liga correspondiente
+    return "Otras" # Si encuentra varias coincidencias o ninguna, devuelve "Otras"
+
+df_jugadores["liga"] = df_jugadores["club_jugador"].apply(buscar_liga)
+print(df_jugadores["liga"].value_counts())
+
+
+# jugadores por liga: cuántos de los que juegan en cada liga están en el Mundial
+resumen = []
+for liga in ligas.values(): # recorre todas las ligas
+    en_plantillas = jugadores_liga[liga]
+    en_mundial = len(df_jugadores[df_jugadores["liga"] == liga]) #cuenta cuántos jugadores del Mundial juegan en esa liga
+    han_jugado = len(df_jugadores[(df_jugadores["liga"] == liga) & (df_jugadores["partidos_jugados"] > 0)]) # cuántos de esos jugadores llegaron a jugar al menos un partido
+    resumen.append([liga, en_plantillas, en_mundial, han_jugado, round(en_mundial / en_plantillas * 100, 1)]) # porcentaje de todos los jugadores de la liga estuvo presente en el Mundial.
+
+tabla_ligas = pd.DataFrame(resumen, columns=["liga", "jugadores_en_la_liga", "convocados_mundial",
+                                             "han_jugado_mundial", "% de la liga en el Mundial"])
+tabla_ligas = tabla_ligas.sort_values("convocados_mundial", ascending=False)# ordena las ligas de mayor a menor número de jugadores convocados.
+total_mundial = len(df_jugadores) # total de jugadores
+total_5_ligas = len(df_jugadores[df_jugadores["liga"] != "Otras"]) # jugadores que pertenecen a alguna de las cinco grandes ligas.
+print("Jugadores del Mundial 2026:", total_mundial)
+print("Jugadores de las 5 grandes ligas:", total_5_ligas, "(", round(total_5_ligas / total_mundial * 100, 1), "% )")
+tabla_ligas
+
+# ligas más representadas (incluyendo el resto de ligas)
+conteo = df_jugadores["liga"].value_counts()
+
+plt.figure(figsize=(10, 6))
+plt.bar(conteo.index, conteo.values, color="#2a6f97")
+for k in range(len(conteo)):
+    plt.text(k, conteo.values[k] + 5, str(conteo.values[k]), ha="center")
+plt.title("Jugadores del Mundial 2026 según la liga en la que juegan")
+plt.ylabel("Número de jugadores")
+plt.show()
+
+# distribución de los jugadores de cada selección entre las 5 grandes ligas y el resto
+categorias = ["Premier League", "La Liga", "Bundesliga", "Serie A", "Ligue 1", "Otras"]
+selecciones = list(df_jugadores["seleccion_nacional"].unique())
+
+# crea una tabla para analizar de qué ligas proceden los jugadores de cada selección nacional
+tabla_sel = {}
+for sel in selecciones:
+    jug_sel = df_jugadores[df_jugadores["seleccion_nacional"] == sel] # filtra únicamente los jugadores de esa selección
+    cuenta = []
+    for cat in categorias: # cuántos jugadores de la selección juegan en cada categoría
+        cuenta.append(len(jug_sel[jug_sel["liga"] == cat]))
+    tabla_sel[sel] = cuenta # guarda los resultados
+
+tabla_selecciones = pd.DataFrame(tabla_sel, index=categorias).T # dataframe: fila --> seleccion, columna --> liga
+tabla_selecciones["total"] = tabla_selecciones.sum(axis=1)
+tabla_selecciones["pct_5_grandes"] = ((tabla_selecciones["total"] - tabla_selecciones["Otras"])
+                                      / tabla_selecciones["total"] * 100).round(1) # porcentaje en las 5 grandes ligas
+tabla_selecciones = tabla_selecciones.sort_values("pct_5_grandes", ascending=False) # ordenar el resultado
+tabla_selecciones
+
+colores = ["purple", "orange", "firebrick", "teal", "olivedrab", "silver"]
+
+
+# crea un gráfico de barras horizontales apiladas que muestra de qué ligas proceden los jugadores de cada selección
+plt.figure(figsize=(12, 14))
+izquierda = [0] * len(tabla_selecciones)
+for k in range(len(categorias)):
+    porcentaje = tabla_selecciones[categorias[k]] / tabla_selecciones["total"] * 100
+    plt.barh(tabla_selecciones.index, porcentaje, left=izquierda, color=colores[k], label=categorias[k])
+    izquierda = izquierda + porcentaje.values
+plt.gca().invert_yaxis()
+plt.title("Distribución de los jugadores de cada selección por liga (%)")
+plt.xlabel("% de jugadores de la selección")
+plt.legend(loc="lower right")
+plt.show()
+
+
+# impacto de la ampliación a 48 selecciones: comparación con 2018 y 2022
+mundiales = ["2018", "2022", "2026"]
+# Número total de jugadores de cada Mundial.
+jugadores_totales = [736, 831, total_mundial]
+# Número de jugadores que pertenecen a las 5 grandes ligas europeas.
+jugadores_5_ligas = [385, 417, total_5_ligas]
+
+porcentajes = []
+for k in range(3): # calcula los procentajes
+    porcentajes.append(jugadores_5_ligas[k] / jugadores_totales[k] * 100)
+    print(mundiales[k], "-> total:", jugadores_totales[k], " 5 grandes ligas:", jugadores_5_ligas[k],
+          " (", round(porcentajes[k], 1), "% )")
+
+plt.figure(figsize=(13, 5))
+plt.subplot(1, 2, 1)
+# compara el número total de jugadores de cada Mundial con el número de jugadores que pertenecen a las cinco grandes ligas
+plt.bar(mundiales, jugadores_totales, color="silver", label="Jugadores totales")
+plt.bar(mundiales, jugadores_5_ligas, color="teal", label="Jugadores 5 grandes ligas")
+plt.title("Jugadores por Mundial")
+plt.legend()
+plt.subplot(1, 2, 2)
+# dibuja una barra para cada Mundial usando como altura su porcentaje de jugadores de las 5 grandes ligas.
+plt.bar(mundiales, porcentajes, color="teal")
+for k in range(3):
+    plt.text(k, porcentajes[k] + 0.5, str(round(porcentajes[k], 1)) + "%", ha="center")
+plt.title("% de jugadores de las 5 grandes ligas")
+plt.ylim(0, 70)
+plt.show()
+
+# compara las selecciones que ya estuvieron en el Mundial de 2022 con las selecciones nuevas que aparecen en 2026, para ver cuántos de sus jugadores juegan en las cinco grandes ligas.
+selecciones_2022 = ["Mexico", "South Korea", "Canada", "Qatar", "Switzerland", "Brazil", "Morocco", "USA",
+                    "Australia", "Germany", "Ecuador", "Netherlands", "Japan", "Tunisia", "Belgium", "IR Iran",
+                    "Spain", "Saudi Arabia", "Uruguay", "France", "Senegal", "Argentina", "Portugal", "England",
+                    "Croatia", "Ghana"]
+
+repetidas = df_jugadores[df_jugadores["seleccion_nacional"].isin(selecciones_2022)]
+nuevas = df_jugadores[~df_jugadores["seleccion_nacional"].isin(selecciones_2022)]
+
+for nombre, grupo in [("Selecciones que ya jugaron en 2022", repetidas), ("Selecciones nuevas en 2026", nuevas)]:
+    en_5 = len(grupo[grupo["liga"] != "Otras"])
+    print(nombre, "->", len(grupo), "jugadores,", en_5, "en las 5 grandes ligas (", round(en_5 / len(grupo) * 100, 1), "% )")
+
+r"""
+## Respuestas
+
+### Ejercicio 3 · Distribución de la fecha de nacimiento
+
+Se han analizado los **1247 jugadores con fecha de nacimiento** (la API devuelve 1248 jugadores, uno de ellos sin fecha, y se descarta al seleccionador de Senegal, que aparece en su plantilla con `position == "Coach"`). Se ha usado un **gráfico de barras por mes con una línea de lo esperado** si los nacimientos fueran uniformes (reparto proporcional a los días de cada mes), porque son 12 categorías ordenadas y así se compara cada mes con su valor esperado a la vez.
+
+**Resultados**
+
+- Los meses con más nacimientos son junio (123), febrero (122), enero (120) y marzo (117); los que menos, noviembre (79), diciembre (87) y octubre (88).
+- Por trimestres: T1 = 359 jugadores frente a 308,1 esperados (**+16,5 %**), T2 = 329 frente a 310,7 (+5,9 %), T3 = 305 frente a 314,1 (−2,9 %) y T4 = 254 frente a 314,1 (**−19,1 %**).
+- Nacieron en el primer semestre 688 jugadores (**55,2 %**), frente a los 618,8 esperados (+11,2 %).
+- Prueba χ² de bondad de ajuste: **27,74 > 19,68** (valor crítico con 11 grados de libertad y 5 %), por lo que se rechaza que los nacimientos se repartan de forma uniforme.
+
+**Conclusiones**
+
+- Hay una **sobrerrepresentación de los nacidos en los primeros meses del año** y una infrarrepresentación de los nacidos en octubre-diciembre. Es compatible con el **efecto de edad relativa**: en las categorías de formación los jugadores se agrupan por año de nacimiento, así que los nacidos a principios de año son más maduros físicamente, destacan más y tienen más opciones de ser seleccionados y llegar a la élite.
+- Matices: asociación no es causalidad (el test solo dice que la distribución no es uniforme, no explica por qué); la muestra son solo jugadores de élite; y cada país agrupa por edad en fechas distintas (unos por año natural y otros por curso escolar, como Inglaterra desde septiembre), lo que mezcla efectos y suaviza el patrón.
+- Comprobación: hay 5 jugadores nacidos un 1 de enero, que podría ser una fecha por defecto; sin ellos el χ² es 26,73, así que la conclusión no cambia.
+
+### Ejercicio 4 · Ligas más representadas y distribución por selección
+
+**Ligas más representadas**
+
+- **487 de los 1248 jugadores (39,0 %)** juegan en una de las 5 grandes ligas y 761 (61,0 %) en otras ligas.
+- Entre las 5 grandes: **Premier League 163** (33,5 % de los 487), Bundesliga 101 (20,7 %), La Liga 80 (16,4 %), Ligue 1 77 (15,8 %) y Serie A 66 (13,6 %).
+- La Premier League es también la que más jugadores del Mundial aporta en relación con su tamaño: el 24,7 % de los jugadores de sus plantillas está en el Mundial, frente al 17,9 % de la Bundesliga, el 12,8 % de la Ligue 1, el 11,1 % de La Liga y el 9,6 % de la Serie A. Además, es la liga que tiene jugadores de más selecciones (37 de las 48).
+- Aunque la Serie A es una de las 5 grandes, es la que menos jugadores aporta, y la Ligue 1 supera a La Liga en porcentaje de su plantilla.
+
+**Distribución por selección** (gráfico de barras apiladas, en % de la plantilla de cada selección)
+
+- Hay dos bloques claros. **18 de las 48 selecciones** tienen al menos la mitad de su plantilla en las 5 grandes ligas (la mediana es el 32,7 %). Encabezan la lista España (100 %), Alemania e Inglaterra (96,2 %), Francia (92,3 %), Suiza (88,5 %) y Países Bajos (84,6 %).
+- Las selecciones de países con una gran liga dependen sobre todo de **su propia liga**: Inglaterra tiene 21 de 26 jugadores en la Premier League, Alemania 19 en la Bundesliga y España 17 en La Liga (Austria también concentra 13 en la Bundesliga). Otras reparten entre varias ligas: Francia (Ligue 1: 8, Premier: 7, Serie A: 4), Suiza, Bélgica o Argentina.
+- Cada liga tiene "clientes" propios: la Ligue 1 aporta muchos jugadores a selecciones africanas (Senegal 8, Ghana 6, Marruecos 5, Argelia 5), la Serie A destaca en Croacia (7) y la Premier League en Brasil, Suecia y Escocia (8 cada una).
+- En el extremo contrario, **5 selecciones no tienen ningún jugador en las 5 grandes ligas** (Qatar, IR Irán, Curaçao, Irak y Panamá) y otras 6 solo tienen uno (Sudáfrica, Uzbekistán, Cabo Verde, Nueva Zelanda, Jordania y Arabia Saudí). Son selecciones de Asia, Oceanía, África y Centroamérica y Caribe, con jugadores que juegan sobre todo en sus ligas nacionales.
+
+### Pregunta 4 · Impacto de la ampliación a 48 selecciones
+
+| Mundial | Jugadores | En las 5 grandes ligas | % |
+|---|---|---|---|
+| 2018 | 736 | 385 | 52,3 % |
+| 2022 | 831 | 417 | 50,2 % |
+| 2026 | 1248 | 487 | 39,0 % |
+
+- Sí ha habido impacto. En **valor absoluto** aumentan los jugadores de las 5 grandes ligas (de 417 a 487, +16,8 %), pero el total de jugadores crece mucho más (de 831 a 1248, +50,2 %), así que su **peso relativo cae 11,2 puntos** (del 50,2 % al 39,0 %). Entre 2018 y 2022 había bajado solo 2,1 puntos, por lo que la caída de 2026 no sigue la tendencia anterior.
+- La caída se debe a las **selecciones nuevas**. Las 26 selecciones que ya jugaron en 2022 tienen el 51,6 % de sus jugadores (349 de 676) en las 5 grandes ligas, prácticamente igual que en 2022 (50,2 %). Las 22 selecciones nuevas solo tienen el 24,1 % (138 de 572). Es decir, la ampliación no ha cambiado el reparto de las selecciones tradicionales, pero ha añadido muchos jugadores que juegan en otras ligas.
+- Limitaciones: los datos de 2018 y 2022 son los del enunciado; los de 2026 usan el club actual de cada jugador y la asignación de ligas se hace comparando los nombres de los clubes con los de la API. La comparación de las 26 selecciones con 2022 no es exacta, porque 6 de las 32 selecciones de 2022 no participan en 2026.
+
+### Conclusión general
+
+La fecha de nacimiento no se reparte de forma uniforme entre los jugadores del Mundial: hay más nacidos en los primeros meses del año, de acuerdo con el efecto de edad relativa. Las 5 grandes ligas siguen siendo el principal origen de los jugadores (sobre todo la Premier League), con unas selecciones muy dependientes de ellas y otras casi nada. La ampliación a 48 selecciones aumenta el número de jugadores de estas ligas, pero reduce su peso relativo del 50,2 % al 39,0 % porque las selecciones nuevas, en su mayoría, tienen a sus jugadores en otras ligas.
+"""
+
+
+
 r"""
 EJERCICIO 5
 
