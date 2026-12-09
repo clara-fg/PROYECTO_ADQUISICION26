@@ -229,7 +229,7 @@ Conclusiones
 st.header("Ejercicio 4 · Las 5 grandes ligas en el Mundial 2026")
 
 # leemos el excel de jugadores del Bloque 1
-df_jugadores = pd.read_excel("jugadoresWC2026.xlsx")
+df_jugadores = pd.read_excel("jugadoresWC26.xlsx")
 
 # equipos de las 5 grandes ligas (una llamada por liga)
 ligas = {"PL": "Premier League", "PD": "La Liga", "BL1": "Bundesliga", "SA": "Serie A", "FL1": "Ligue 1"}
